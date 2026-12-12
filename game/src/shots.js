@@ -26,9 +26,9 @@ export function shotScene(name, seed) {
     run.floor = 4;
     const reward = {
       gold: battleGold(run, 'elite'),
-      cards: ['inferno', 'backdraft', 'ironSkin'],
+      cards: ['kindlingRush', 'inferno', 'fanFlames'],
       potion: 'strength',
-      relic: 'emberJar',
+      relic: 'brassBellows',
     };
     return { screen: 'reward', run, reward };
   }
@@ -36,18 +36,31 @@ export function shotScene(name, seed) {
     run.floor = 12;
     run.hp = 41;
     const combat = startCombat(run, ['cinderKing'], 'boss');
-    return { screen: 'combat', run, combat, message: 'The Cinder King rises from his throne of coals.' };
+    // Stage phase two: king ignited at half HP, his imp beside him.
+    const king = combat.enemies[0];
+    king.hp = Math.floor(king.maxHp * 0.46);
+    king.phase2 = true;
+    king.strength = 3;
+    const impCombat = startCombat(run, ['ashImp'], 'battle');
+    combat.enemies.push(impCombat.enemies[0]);
+    return {
+      screen: 'combat', run, combat,
+      message: 'The Cinder King ignites! +3 Strength — and an Ash Imp rises from the coals!',
+    };
   }
-  // cover: an elite fight mid-turn, one card already played, Burn ticking.
+  // cover: an elite fight mid-turn, two cards played, Burn ticking, combo
+  // one card away — hand, intents, statuses and pips all readable at once.
   run.floor = 7;
   const combat = startCombat(run, ['furnaceOgre', 'ashImp'], 'elite');
   combat.enemies[0].burn = 4;
   combat.enemies[0].vuln = 2;
   combat.enemies[0].hp -= 31;
   combat.enemies[1].hp -= 9;
+  combat.cardsThisTurn = 2;
+  combat.playerBlock = 6;
   return {
     screen: 'combat', run, combat,
-    message: 'Elite fight — ⚔ 14 incoming. Play 3 cards for an Ember Combo (+1 Energy)!',
+    message: 'Elite fight — ⚔ 14 incoming. One more card triggers the Ember Combo (+1 Energy)!',
   };
 }
 

@@ -1,7 +1,7 @@
 // Run state: the tower map, the deck you build, gold, relics, potions.
 // Combat lives in combat.js; this file owns everything between fights.
 
-import { CARDS, ENCOUNTERS, FLOORS, PLAYER, POTIONS, RELICS, STARTER_DECK } from './config.js';
+import { CARDS, CHARACTERS, ENCOUNTERS, FLOORS, PLAYER, POTIONS, RELICS } from './config.js';
 import { makeRng } from './random.js';
 
 let cardUid = 1;
@@ -15,17 +15,22 @@ export function cardDef(card) {
   return { ...base, ...base.up, name: `${base.name}+` };
 }
 
-export function newRun(seed, ascension) {
+export function newRun(seed, ascension, characterId = 'keeper') {
   const rng = makeRng(seed);
-  const maxHp = PLAYER.maxHp - (ascension >= 3 ? 8 : 0);
+  const character = CHARACTERS[characterId] || CHARACTERS.keeper;
+  const maxHp = character.maxHp - (ascension >= 3 ? 8 : 0);
   return {
     seed, ascension, rng,
+    characterId, characterName: character.name,
     hp: maxHp, maxHp, gold: PLAYER.startGold,
-    deck: STARTER_DECK.map(makeCard),
+    deck: character.deck.map(makeCard),
     relics: [], potions: ['fire'],
     floor: 0, nodeId: null,
     map: buildMap(rng),
-    stats: { battles: 0, elites: 0, cardsPlayed: 0, damageDealt: 0, goldEarned: 0 },
+    stats: {
+      battles: 0, elites: 0, cardsPlayed: 0, damageDealt: 0, goldEarned: 0,
+      combos: 0, biggestHit: 0, potionsUsed: 0, damageTaken: 0,
+    },
     secondHeartUsed: false,
     over: false, won: false,
   };

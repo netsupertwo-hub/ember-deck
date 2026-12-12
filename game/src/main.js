@@ -17,6 +17,7 @@ import { shotFromQuery, shotScene } from './shots.js';
 const root = document.getElementById('app');
 
 const meta = loadMeta();
+if (!meta.character) meta.character = 'keeper';
 let run = null;
 let combat = null;
 let screen = 'title';
@@ -53,6 +54,7 @@ function draw() {
   if (screen === 'title') {
     renderTitle(root, meta, {
       onAscension(level) { meta.ascension = level; saveMeta(); sfx.click(); draw(); },
+      onCharacter(id) { meta.character = id; saveMeta(); sfx.card(); draw(); },
       onStart() { startRun(); },
     });
   } else if (screen === 'map' || screen === 'mapPeek') {
@@ -126,7 +128,7 @@ function draw() {
 
 function startRun() {
   const seed = (Date.now() % 2147483647) || 1;
-  run = newRun(seed, meta.ascension);
+  run = newRun(seed, meta.ascension, meta.character);
   combat = null;
   message = '';
   startAmbience();
@@ -186,6 +188,27 @@ function applyEventChoice(choice) {
   eventResult = choice.result;
   if (choice.effect === 'gold') run.gold += choice.amount;
   if (choice.effect === 'heal') heal(run, choice.amount);
+  if (choice.effect === 'bloodRare') {
+    run.hp = Math.max(1, run.hp - choice.amount);
+    run.deck.push(makeCard(rollCardRewards(run, 1, 0.9)[0]));
+  }
+  if (choice.effect === 'gamble') {
+    if (run.gold < choice.amount) {
+      eventResult = '“No stake, no game.” He pockets the coin.';
+    } else if (run.rng.chance(0.5)) {
+      run.gold += choice.amount;
+      eventResult = `Heads! The black glass coin loves you. +${choice.amount} gold.`;
+      sfx.coin();
+    } else {
+      run.gold -= choice.amount;
+      eventResult = `Tails. The ash takes its cut. -${choice.amount} gold.`;
+    }
+  }
+  if (choice.effect === 'upgradeRandom') {
+    const plain = run.deck.filter((c) => !c.upgraded);
+    if (plain.length) run.rng.pick(plain).upgraded = true;
+    else eventResult = 'Every card already gleams. The forge sighs and cools.';
+  }
   if (choice.effect === 'maxHp') { run.maxHp += choice.amount; heal(run, choice.amount); }
   if (choice.effect === 'relic') gainRelic(run, rollRelic(run));
   if (choice.effect === 'payGold') {
@@ -274,16 +297,23 @@ function animateEvents(events) {
     const enemyEl = event.enemy
       ? document.querySelector(`.enemy[data-uid="${event.enemy.uid}"]`) : null;
     if (event.type === 'damage') {
-      floatText(enemyEl, `-${event.amount}`, 'dmg');
-      burst(enemyEl, '#f2b134', 10);
+      const crit = event.amount >= 15;
+      floatText(enemyEl, crit ? `-${event.amount}!` : `-${event.amount}`, crit ? 'dmg crit' : 'dmg');
+      burst(enemyEl, crit ? '#ff5e3a' : '#f2b134', crit ? 22 : 10);
       sfx.attack();
+      if (crit) screenShake();
       if (enemyEl) { enemyEl.classList.add('hit'); setTimeout(() => enemyEl.classList.remove('hit'), 350); }
+    }
+    if (event.type === 'enemyAct' && event.move.kind === 'attack' && enemyEl) {
+      enemyEl.classList.add('lunge');
+      setTimeout(() => enemyEl.classList.remove('lunge'), 420);
     }
     if (event.type === 'burnTick') { floatText(enemyEl, `♨ -${event.amount}`, 'burn'); sfx.burn(); }
     if (event.type === 'status') floatText(enemyEl, event.text, 'status');
     if (event.type === 'enemyDown') { burst(enemyEl, event.enemy.color, 26); sfx.enemyDown(); }
     if (event.type === 'playerDamage' && event.amount > 0) {
       floatText(document.querySelector('.player-box'), `-${event.amount}`, 'player-dmg');
+      if (event.amount >= 12) screenShake();
       sfx.hurt();
     }
     if (event.type === 'block') sfx.block();
@@ -292,6 +322,14 @@ function animateEvents(events) {
     if (event.type === 'bossPhase') { message = event.text; burst(enemyEl, '#ff5e3a', 30); sfx.burn(); }
     if (event.type === 'secondHeart') message = '♥ The Second Heart beats! You survive at 15 HP.';
   }
+}
+
+function screenShake() {
+  document.body.classList.remove('screen-shake');
+  // Restart the animation even on back-to-back big hits.
+  void document.body.offsetWidth;
+  document.body.classList.add('screen-shake');
+  setTimeout(() => document.body.classList.remove('screen-shake'), 380);
 }
 
 function afterCombatAction() {

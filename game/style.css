@@ -223,3 +223,113 @@ body {
 @keyframes particleFly {
   to { transform: translate(var(--dx), var(--dy)); opacity: 0; }
 }
+
+/* ---- polish round 2 ---- */
+body.screen-shake #app { animation: screenShake .36s ease-in-out; }
+@keyframes screenShake {
+  20% { transform: translate(-7px, 3px); } 45% { transform: translate(6px, -3px); }
+  70% { transform: translate(-4px, 2px); } 90% { transform: translate(2px, 0); }
+}
+.float-text.crit { font-size: 48px; color: #ff5e3a; text-shadow: 0 0 18px #ff8c2e, 0 3px 8px #000; }
+
+/* character choice on the title screen */
+.char-row { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+.char-card {
+  font-family: inherit; width: 300px; padding: 16px 18px; cursor: pointer;
+  display: flex; flex-direction: column; gap: 5px; align-items: center;
+  background: linear-gradient(#3c2a33, #241a22); color: #f3e6cf;
+  border: 2px solid #57402e; border-radius: 16px; transition: transform .12s, filter .12s;
+}
+.char-card:hover { transform: translateY(-3px); filter: brightness(1.18); }
+.char-card.chosen { border-color: #ffb35c; box-shadow: 0 0 22px rgba(255,150,50,.45); }
+.char-icon { font-size: 38px; color: #ffd98a; }
+.char-name { font-size: 23px; }
+.char-text { font-size: 15px; color: #cdb694; line-height: 1.4; }
+
+/* arena depth: stone arches, drifting embers, ground shadows */
+.arena { position: relative; overflow: hidden; }
+.arena-arch {
+  position: absolute; bottom: 0; width: 150px; height: 92%;
+  border: 14px solid rgba(87,64,46,.35); border-bottom: none;
+  border-radius: 90px 90px 0 0; pointer-events: none;
+}
+.arch-left { left: 38px; } .arch-right { right: 38px; }
+.arena-embers {
+  position: absolute; inset: 0; pointer-events: none; opacity: .8;
+  background:
+    radial-gradient(3px 3px at 18% 72%, #ffb35c 50%, transparent 51%),
+    radial-gradient(2px 2px at 34% 38%, #ff8c2e 50%, transparent 51%),
+    radial-gradient(3px 3px at 57% 64%, #ffd35c 50%, transparent 51%),
+    radial-gradient(2px 2px at 71% 28%, #ffb35c 50%, transparent 51%),
+    radial-gradient(3px 3px at 86% 58%, #ff8c2e 50%, transparent 51%),
+    radial-gradient(2px 2px at 45% 82%, #ffd35c 50%, transparent 51%),
+    radial-gradient(2px 2px at 64% 46%, #ffb35c 50%, transparent 51%);
+  animation: emberDrift 5s ease-in-out infinite alternate;
+}
+@keyframes emberDrift { from { transform: translateY(6px); } to { transform: translateY(-10px); } }
+.player-box, .enemies { position: relative; z-index: 2; }
+.player-sprite { width: 150px; height: 188px; }
+.player-shadow, .enemy-shadow {
+  width: 120px; height: 18px; margin-top: -14px; border-radius: 50%;
+  background: radial-gradient(ellipse, rgba(0,0,0,.62), transparent 70%);
+}
+.enemy-shadow { width: 140px; margin-top: -20px; }
+.enemy.is-elite .enemy-sprite { filter: drop-shadow(0 0 20px rgba(255,94,94,.55)) drop-shadow(0 14px 16px rgba(0,0,0,.65)); }
+.enemy.is-boss .enemy-sprite { width: 190px; height: 190px; filter: drop-shadow(0 0 30px rgba(255,140,46,.75)) drop-shadow(0 16px 18px rgba(0,0,0,.7)); }
+.enemy.lunge { animation: lunge .4s ease-in-out; }
+@keyframes lunge { 40% { transform: translateX(-34px) scale(1.05); } }
+.combo-pips {
+  font-size: 16px; font-weight: bold; color: #ffb35c; letter-spacing: 2px;
+  background: #2b1d26; border: 1px solid #7a5a3d; border-radius: 999px; padding: 4px 13px;
+}
+.combo-pips.done { color: #8be0ff; border-color: #8be0ff; box-shadow: 0 0 14px rgba(139,224,255,.5); }
+
+/* cards: scene art per kind, foil rares, gold-trim upgrades, deal-in */
+.card-art { position: relative; overflow: hidden; }
+.card-art-scene { position: absolute; inset: 0; }
+.kind-attack .card-art-scene {
+  background:
+    linear-gradient(115deg, transparent 42%, rgba(255,255,255,.5) 49%, transparent 56%),
+    radial-gradient(circle at 78% 22%, rgba(255,211,92,.75), transparent 34%),
+    linear-gradient(150deg, #d1495b, #7e2434);
+}
+.kind-skill .card-art-scene {
+  background:
+    radial-gradient(circle at 50% 118%, transparent 44%, rgba(255,255,255,.4) 46%, transparent 52%),
+    radial-gradient(circle at 22% 18%, rgba(168,200,255,.7), transparent 36%),
+    linear-gradient(150deg, #3d7ea6, #1f4a63);
+}
+.kind-power .card-art-scene {
+  background:
+    radial-gradient(circle at 50% 50%, transparent 30%, rgba(255,217,138,.55) 34%, transparent 42%),
+    radial-gradient(circle at 82% 16%, rgba(255,179,217,.65), transparent 32%),
+    linear-gradient(150deg, #8d5fb8, #4c2a6b);
+}
+.card-art-icon { position: relative; z-index: 1; }
+.card-star { margin-left: auto; color: #e8b13c; font-size: 19px; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.card.upgraded { border-color: #e8b13c; background: linear-gradient(165deg, #fff6dc, #f0d9a0); }
+.card.rarity-rare::after {
+  content: ''; position: absolute; inset: 0; border-radius: 12px; pointer-events: none;
+  background: linear-gradient(115deg, transparent 32%, rgba(255,233,168,.5) 48%, transparent 62%);
+  background-size: 240% 100%; animation: foilSweep 3.2s ease-in-out infinite;
+}
+@keyframes foilSweep { 0%,100% { background-position: 115% 0; } 50% { background-position: -15% 0; } }
+.hand .card.deal-in { animation: dealIn .38s ease-out backwards; }
+@keyframes dealIn { from { margin-bottom: -120px; opacity: 0; } }
+
+/* map: the tower itself behind the rooms */
+.map-screen {
+  background:
+    linear-gradient(rgba(18,12,18,.35), rgba(18,12,18,.72)),
+    repeating-linear-gradient(0deg, rgba(87,64,46,.20) 0 44px, rgba(0,0,0,.14) 44px 47px);
+  border-radius: 18px; padding-bottom: 16px;
+}
+.map { position: relative; }
+.map::before {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 4px;
+  transform: translateX(-50%); border-radius: 2px;
+  background: linear-gradient(rgba(255,179,92,.05), rgba(255,179,92,.5), rgba(255,179,92,.05));
+}
+.map-row { position: relative; z-index: 1; }
+.map-node { box-shadow: 0 4px 10px rgba(0,0,0,.45); }
+.map-node.type-boss { box-shadow: 0 0 22px rgba(242,177,52,.55); }

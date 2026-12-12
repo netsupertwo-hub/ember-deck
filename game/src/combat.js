@@ -24,9 +24,14 @@ export function startCombat(run, enemyIds, type) {
     playerBlock: run.relics.includes('warmStone') ? 6 : 0,
     playerStrength: run.relics.includes('whetOil') ? 1 : 0,
     playerWeak: 0, playerVuln: 0,
-    blockPerTurn: 0, firstAttackDone: false, cardsThisTurn: 0, comboDone: false,
+    blockPerTurn: 0, burnAura: 0, firstAttackDone: false,
+    cardsThisTurn: 0, comboDone: false,
     over: false, won: false, log: [],
   };
+  // Ashen Crown: the tower's royalty starts the fight already smoldering.
+  if (run.relics.includes('ashenCrown') && (type === 'elite' || type === 'boss')) {
+    for (const enemy of enemies) enemy.burn += 4;
+  }
   for (const enemy of enemies) rollIntent(run, combat, enemy);
   beginTurn(combat, true);
   return combat;
@@ -65,6 +70,11 @@ export function beginTurn(combat, first = false) {
   combat.cardsThisTurn = 0;
   combat.comboDone = false;
   combat.playerBlock = first ? combat.playerBlock : combat.blockPerTurn;
+  if (!first && combat.burnAura > 0) {
+    for (const enemy of combat.enemies) {
+      if (!enemy.dead) enemy.burn += combat.burnAura;
+    }
+  }
   const drawCount = PLAYER.draw + (first && run.relics.includes('bigLantern') ? 1 : 0);
   drawCards(combat, drawCount);
 }
@@ -87,7 +97,8 @@ export function canPlay(combat, card) {
 
 export function needsTarget(card) {
   const def = cardDef(card);
-  return !def.all && (def.damage || def.burn || def.vuln || def.weak);
+  return !def.all && (def.damage || def.burn || def.vuln || def.weak
+    || def.burnDouble || def.blockDamage || def.comboHits);
 }
 
 // Play a card at a target enemy (or null for self/area cards).
@@ -111,13 +122,26 @@ export function playCard(combat, cardUid, targetUid) {
   if (def.heal) { run.hp = Math.min(run.maxHp, run.hp + def.heal); events.push({ type: 'heal', amount: def.heal }); }
   if (def.strength) combat.playerStrength += def.strength;
   if (def.blockPerTurn) combat.blockPerTurn += def.blockPerTurn;
+  if (def.burnAura) combat.burnAura += def.burnAura;
 
   const targets = def.all ? combat.enemies.filter((e) => !e.dead) : target ? [target] : [];
-  if (def.damage) {
+  // Synergy payoffs resolve before ordinary damage numbers.
+  if (def.burnDouble) {
     for (const enemy of targets) {
-      const hits = def.hits || 1;
+      if (!enemy.dead && enemy.burn > 0) {
+        enemy.burn *= 2;
+        events.push({ type: 'status', enemy, text: `Burn doubled → ${enemy.burn}` });
+      }
+    }
+  }
+  const baseDamage = def.blockDamage ? combat.playerBlock
+    : def.comboHits ? def.damage
+    : def.damage;
+  if (baseDamage !== undefined && baseDamage !== null && (def.damage || def.blockDamage || def.comboHits)) {
+    for (const enemy of targets) {
+      const hits = def.comboHits ? combat.cardsThisTurn + 1 : (def.hits || 1);
       for (let h = 0; h < hits && !enemy.dead; h++) {
-        let amount = def.damage + combat.playerStrength;
+        let amount = baseDamage + combat.playerStrength;
         if (card.id === 'execution' && enemy.burn > 0) amount *= 2;
         if (combat.playerWeak > 0) amount = Math.floor(amount * 0.75);
         if (enemy.vuln > 0) amount = Math.floor(amount * 1.5);
@@ -140,8 +164,10 @@ export function playCard(combat, cardUid, targetUid) {
   combat.cardsThisTurn += 1;
   if (combat.cardsThisTurn === 3 && !combat.comboDone) {
     combat.comboDone = true;
-    combat.energy += 1;
-    events.push({ type: 'combo', text: 'Ember Combo! +1 Energy' });
+    const gained = run.relics.includes('brassBellows') ? 2 : 1;
+    combat.energy += gained;
+    run.stats.combos += 1;
+    events.push({ type: 'combo', text: `Ember Combo! +${gained} Energy` });
   }
   if (def.exhaust || def.kind === 'power') combat.exhaustPile.push(card);
   else combat.discard.push(card);
@@ -160,12 +186,25 @@ export function damageEnemy(combat, enemy, amount, events) {
   const dealt = amount - blocked;
   enemy.hp -= dealt;
   combat.run.stats.damageDealt += dealt;
+  combat.run.stats.biggestHit = Math.max(combat.run.stats.biggestHit, dealt);
   events.push({ type: 'damage', enemy, amount: dealt, blocked });
   if (enemy.boss && !enemy.phase2 && enemy.hp > 0 && enemy.hp <= enemy.maxHp / 2) {
     enemy.phase2 = true;
     enemy.strength += 3;
     enemy.burn = 0;
-    events.push({ type: 'bossPhase', enemy, text: 'The Cinder King ignites! +3 Strength, Burn shed!' });
+    // The throne answers: an Ash Imp claws out of the coals beside him.
+    const impDef = ENEMIES.ashImp;
+    // A half-formed imp: a threat to finish, not a second elite.
+    const impHp = combat.run.rng.int(13, 17);
+    const imp = {
+      uid: `ashImp-summoned-${combat.turn}`, id: 'ashImp', name: impDef.name,
+      color: impDef.color, shape: impDef.shape, hp: impHp, maxHp: impHp,
+      block: 0, burn: 0, vuln: 0, weak: 0, strength: 0,
+      intent: null, elite: false, boss: false, dead: false,
+    };
+    rollIntent(combat.run, combat, imp);
+    combat.enemies.push(imp);
+    events.push({ type: 'bossPhase', enemy, text: 'The Cinder King ignites! +3 Strength, Burn shed — and an Ash Imp rises!' });
   }
   if (enemy.hp <= 0 && !enemy.dead) {
     enemy.hp = 0;
@@ -183,6 +222,7 @@ export function hurtPlayer(combat, amount, events, piercing = false) {
     dealt = amount - blocked;
   }
   run.hp -= dealt;
+  if (!piercing) run.stats.damageTaken += dealt;
   events.push({ type: 'playerDamage', amount: dealt });
   if (run.hp <= 0) {
     if (run.relics.includes('secondHeart') && !run.secondHeartUsed) {
@@ -266,6 +306,7 @@ function checkEnd(combat, events) {
 
 export function usePotion(combat, potionId, targetUid) {
   const run = combat.run;
+  run.stats.potionsUsed += 1;
   const events = [{ type: 'potion', potionId }];
   const target = combat.enemies.find((e) => e.uid === targetUid && !e.dead)
     || combat.enemies.find((e) => !e.dead);

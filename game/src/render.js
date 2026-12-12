@@ -2,7 +2,7 @@
 // at screenshot size. Screens: title, map, combat, reward, rest, shop, event,
 // deck overlay, victory, defeat. main.js owns state and passes callbacks in.
 
-import { ASCENSIONS, POTIONS, RELICS } from './config.js';
+import { ASCENSIONS, CHARACTERS, POTIONS, RELICS } from './config.js';
 import { intentText } from './combat.js';
 import { cardDef, nodeById, reachableNodes } from './run.js';
 
@@ -59,11 +59,13 @@ export function button(label, onClick, cls = 'btn') {
 // ---------- cards ----------
 export function cardElement(card, opts = {}) {
   const def = cardDef(card);
-  const node = el('div', `card kind-${def.kind} rarity-${def.rarity}${opts.playable === false ? ' unplayable' : ''}${opts.selected ? ' selected' : ''}`);
+  const node = el('div', `card kind-${def.kind} rarity-${def.rarity}${card.upgraded ? ' upgraded' : ''}${opts.playable === false ? ' unplayable' : ''}${opts.selected ? ' selected' : ''}`);
   node.dataset.uid = card.uid;
   const head = el('div', 'card-head');
   head.append(el('span', 'card-cost', String(def.cost)), el('span', 'card-name', def.name));
-  const art = el('div', 'card-art', def.icon);
+  if (card.upgraded) head.append(el('span', 'card-star', '★'));
+  const art = el('div', 'card-art');
+  art.append(el('span', 'card-art-scene'), el('span', 'card-art-icon', def.icon));
   const kind = el('div', 'card-kind', def.kind.toUpperCase());
   const text = el('div', 'card-text', def.text);
   node.append(head, art, kind, text);
@@ -84,6 +86,19 @@ export function renderTitle(root, meta, actions) {
     + 'read enemy intents (⚔ = incoming damage) → win cards, relics and potions → '
     + 'rest, shop, and climb 12 floors to the boss. Keys 1–9 play cards, E ends turn.';
   screen.append(how);
+  const charRow = el('div', 'char-row');
+  for (const [id, character] of Object.entries(CHARACTERS)) {
+    const chosen = (meta.character || 'keeper') === id;
+    const card = button('', () => actions.onCharacter && actions.onCharacter(id),
+      `char-card${chosen ? ' chosen' : ''}`);
+    card.append(
+      el('span', 'char-icon', character.icon),
+      el('span', 'char-name', character.name),
+      el('span', 'char-text', character.text),
+    );
+    charRow.append(card);
+  }
+  screen.append(charRow);
   const ascRow = el('div', 'asc-row');
   ascRow.append(el('span', 'asc-label', 'Ascension:'));
   for (const asc of ASCENSIONS) {
@@ -141,11 +156,14 @@ export function renderCombat(root, run, combat, ui, actions) {
   screen.append(topBar(run, actions));
 
   const arena = el('div', 'arena');
+  arena.append(el('div', 'arena-arch arch-left'), el('div', 'arena-arch arch-right'),
+    el('div', 'arena-embers'));
   const player = el('div', 'player-box');
-  const lantern = el('div', 'player-sprite');
-  lantern.innerHTML = '<svg viewBox="0 0 100 120" class="lantern-svg"><path d="M50 4 L50 18 M34 18 L66 18 L74 34 L74 92 L62 106 L38 106 L26 92 L26 34 Z" fill="none" stroke="#a97b4f" stroke-width="5"/><path d="M50 38 C62 54 64 68 50 84 C36 68 38 54 50 38Z" fill="#ffb35c"/><path d="M50 56 C57 65 57 74 50 82 C43 74 43 65 50 56Z" fill="#ffe9a8"/></svg>';
+  const lantern = el('div', `player-sprite char-${run.characterId || 'keeper'}`);
+  lantern.innerHTML = playerSvg(run.characterId);
   player.append(lantern);
-  player.append(el('div', 'player-name', 'Lantern Keeper'));
+  player.append(el('div', 'player-shadow'));
+  player.append(el('div', 'player-name', run.characterName || 'Lantern Keeper'));
   const pStats = el('div', 'player-stats');
   pStats.append(chip('♥', `${run.hp}/${run.maxHp}`, 'hp-chip'));
   if (combat.playerBlock > 0) pStats.append(chip('⬢', `${combat.playerBlock} Block`, 'block-chip'));
@@ -172,6 +190,10 @@ export function renderCombat(root, run, combat, ui, actions) {
 
   const mid = el('div', 'combat-mid');
   mid.append(chip('⚡', `${combat.energy}/${combat.maxEnergy} Energy`, 'energy-chip'));
+  const combo = el('span', `combo-pips${combat.comboDone ? ' done' : ''}`,
+    `Combo ${'●'.repeat(Math.min(3, combat.cardsThisTurn))}${'○'.repeat(Math.max(0, 3 - combat.cardsThisTurn))}`);
+  combo.title = 'Play 3 cards in one turn for +1 Energy (Ember Combo).';
+  mid.append(combo);
   mid.append(el('span', 'turn-label', `Turn ${combat.turn} · ${combat.type === 'boss' ? 'BOSS' : combat.type === 'elite' ? 'ELITE' : `Floor ${run.floor}`}`));
   mid.append(chip('▦', `Draw ${combat.drawPile.length}`, 'pile-chip'));
   mid.append(chip('♻', `Discard ${combat.discard.length}`, 'pile-chip'));
@@ -194,6 +216,8 @@ export function renderCombat(root, run, combat, ui, actions) {
     node.append(el('span', 'card-key', String(i + 1)));
     const tilt = (i - (combat.hand.length - 1) / 2) * 2.2;
     node.style.transform = `rotate(${tilt}deg) translateY(${Math.abs(tilt) * 2}px)`;
+    node.style.animationDelay = `${i * 55}ms`;
+    node.classList.add('deal-in');
     hand.append(node);
   });
   if (!combat.hand.length) hand.append(el('div', 'hand-empty', 'Hand empty — end your turn.'));
@@ -201,8 +225,41 @@ export function renderCombat(root, run, combat, ui, actions) {
   root.append(screen);
 }
 
+// The two climbers: a hooded keeper with his lantern on a staff, and the
+// ash witch with her crescent hat and a fistful of living embers.
+export function playerSvg(characterId) {
+  if (characterId === 'witch') {
+    return '<svg viewBox="0 0 120 150" class="lantern-svg">'
+      + '<path d="M60 6 L96 52 L24 52 Z" fill="#4c2a6b"/>'
+      + '<path d="M14 56 Q60 40 106 56 Q60 68 14 56Z" fill="#6b3d8f"/>'
+      + '<circle cx="60" cy="66" r="15" fill="#2b1d33"/>'
+      + '<circle cx="54" cy="64" r="2.6" fill="#ffb3d9"/><circle cx="66" cy="64" r="2.6" fill="#ffb3d9"/>'
+      + '<path d="M38 142 L46 82 Q60 72 74 82 L84 142 Q60 132 38 142Z" fill="#3a2350"/>'
+      + '<path d="M46 96 Q60 104 74 96 L78 128 Q60 120 42 128Z" fill="#57306e" opacity=".8"/>'
+      + '<path d="M74 92 Q94 84 98 66" fill="none" stroke="#2b1d33" stroke-width="7" stroke-linecap="round"/>'
+      + '<circle cx="99" cy="60" r="10" fill="#ff8c2e"/><circle cx="99" cy="60" r="5" fill="#ffe9a8"/>'
+      + '<circle cx="88" cy="44" r="3" fill="#ffb35c"/><circle cx="108" cy="48" r="2.4" fill="#ff8c2e"/>'
+      + '</svg>';
+  }
+  return '<svg viewBox="0 0 120 150" class="lantern-svg">'
+    + '<path d="M92 18 L92 142" stroke="#a97b4f" stroke-width="5" stroke-linecap="round"/>'
+    + '<path d="M60 8 Q88 26 82 58 L38 58 Q32 26 60 8Z" fill="#8a5a34"/>'
+    + '<path d="M60 18 Q78 32 74 56 L46 56 Q42 32 60 18Z" fill="#6b4429"/>'
+    + '<circle cx="60" cy="50" r="15" fill="#e8b98a"/>'
+    + '<circle cx="54" cy="48" r="2.6" fill="#38251a"/><circle cx="66" cy="48" r="2.6" fill="#38251a"/>'
+    + '<path d="M52 58 Q60 63 68 58" stroke="#8a5a34" stroke-width="3" fill="none" stroke-linecap="round"/>'
+    + '<path d="M30 144 L40 74 Q60 62 80 74 L90 144 Q60 132 30 144Z" fill="#9c683c"/>'
+    + '<path d="M44 92 Q60 100 76 92 L80 128 Q60 120 40 128Z" fill="#c98d54" opacity=".9"/>'
+    + '<path d="M40 74 Q60 86 80 74 L82 88 Q60 98 38 88Z" fill="#7e2434"/>'
+    + '<path d="M78 88 Q88 84 92 76" fill="none" stroke="#4a2f1c" stroke-width="7" stroke-linecap="round"/>'
+    + '<path d="M80 24 L104 24 L110 38 L110 72 L100 84 L84 84 L74 72 L74 38 Z" fill="rgba(255,179,92,.18)" stroke="#a97b4f" stroke-width="4"/>'
+    + '<path d="M92 40 C101 52 102 63 92 75 C82 63 83 52 92 40Z" fill="#ffb35c"/>'
+    + '<path d="M92 54 C97 61 97 68 92 74 C87 68 87 61 92 54Z" fill="#ffe9a8"/>'
+    + '</svg>';
+}
+
 function enemyElement(enemy, run, ui, actions) {
-  const box = el('div', `enemy shape-${enemy.shape}${enemy.dead ? ' dead' : ''}${ui.targetable ? ' targetable' : ''}`);
+  const box = el('div', `enemy shape-${enemy.shape}${enemy.elite ? ' is-elite' : ''}${enemy.boss ? ' is-boss' : ''}${enemy.dead ? ' dead' : ''}${ui.targetable ? ' targetable' : ''}`);
   box.dataset.uid = enemy.uid;
   if (!enemy.dead) {
     const intent = el('div', `intent intent-${enemy.intent.kind}`, intentText(enemy, run.ascension));
@@ -213,6 +270,7 @@ function enemyElement(enemy, run, ui, actions) {
   sprite.style.setProperty('--enemy-color', enemy.color);
   sprite.innerHTML = enemySvg(enemy.shape);
   box.append(sprite);
+  box.append(el('div', 'enemy-shadow'));
   box.append(el('div', 'enemy-name', enemy.name));
   const hpWrap = el('div', 'hp-bar');
   const hpFill = el('div', 'hp-fill');
@@ -230,21 +288,50 @@ function enemyElement(enemy, run, ui, actions) {
   return box;
 }
 
-// Original CSS/SVG creatures: simple silhouettes, one per enemy shape.
+// Original SVG creatures: shaded silhouettes with a lit belly/core, horns,
+// claws and glowing eyes — one characterful shape per enemy.
 export function enemySvg(shape) {
-  const eyes = '<circle cx="42" cy="46" r="4" fill="#ffe9a8"/><circle cx="58" cy="46" r="4" fill="#ffe9a8"/>';
+  const eyes = '<circle cx="42" cy="46" r="4.4" fill="#ffe9a8"/><circle cx="58" cy="46" r="4.4" fill="#ffe9a8"/>'
+    + '<circle cx="42" cy="46" r="1.8" fill="#241a22"/><circle cx="58" cy="46" r="1.8" fill="#241a22"/>';
+  const shade = '<ellipse cx="50" cy="72" rx="17" ry="13" fill="rgba(255,255,255,.20)"/>';
   const bodies = {
-    imp: '<path d="M30 14 L42 30 L58 30 L70 14 L66 38 L84 52 L68 58 L74 90 L58 90 L54 68 L46 68 L42 90 L26 90 L32 58 L16 52 L34 38 Z"/>',
-    bat: '<path d="M50 30 L92 14 L84 48 L64 42 L60 78 L50 64 L40 78 L36 42 L16 48 L8 14 Z"/>',
-    golem: '<path d="M28 88 L24 40 L40 16 L66 16 L80 42 L76 88 L58 88 L56 62 L44 62 L42 88 Z"/>',
-    witch: '<path d="M50 6 L74 44 L26 44 Z M34 88 L40 48 L60 48 L68 88 Z"/>',
-    knight: '<path d="M32 88 L32 34 L50 14 L68 34 L68 88 L56 88 L56 58 L44 58 L44 88 Z M50 20 L50 44"/>',
-    hound: '<path d="M14 66 L34 38 L58 30 L86 44 L78 58 L60 54 L58 88 L46 88 L42 62 L26 88 L16 88 Z"/>',
-    ogre: '<path d="M28 20 L38 34 L62 34 L72 20 L74 42 L92 66 L80 74 L78 92 L60 92 L56 70 L44 70 L40 92 L22 92 L20 74 L8 66 L26 42 Z"/><circle cx="50" cy="58" r="11" fill="#ffb35c"/>',
-    revenant: '<path d="M50 10 L72 34 L78 90 L62 74 L50 90 L38 74 L22 90 L28 34 Z"/>',
-    king: '<path d="M24 36 L30 8 L44 26 L52 4 L60 26 L74 10 L78 36 L72 44 L76 92 L60 92 L56 68 L46 68 L42 92 L26 92 L30 44 Z"/><circle cx="51" cy="58" r="9" fill="#ff8c2e"/>',
+    imp: '<path d="M28 8 L42 28 L58 28 L72 8 L67 36 L88 50 L69 57 L76 92 L59 92 L54 68 L46 68 L41 92 L24 92 L31 57 L12 50 L33 36 Z"/>'
+      + '<path d="M36 60 Q50 68 64 60 L60 76 Q50 82 40 76Z" fill="rgba(0,0,0,.22)"/>',
+    bat: '<path d="M50 28 L96 8 L88 50 L65 42 L61 80 L50 64 L39 80 L35 42 L12 50 L4 8 Z"/>'
+      + '<path d="M42 30 L46 18 L50 28 L54 18 L58 30Z" fill="rgba(0,0,0,.25)"/>',
+    golem: '<path d="M26 90 L21 38 L39 12 L67 12 L82 40 L78 90 L59 90 L56 62 L44 62 L41 90 Z"/>'
+      + '<path d="M30 44 L70 44 M36 62 L64 62" stroke="rgba(0,0,0,.30)" stroke-width="4"/>'
+      + '<circle cx="50" cy="54" r="7" fill="#ffb35c"/>',
+    witch: '<path d="M50 2 L78 44 L22 44 Z M32 90 L39 48 L61 48 L70 90 Z"/>'
+      + '<path d="M18 48 Q50 36 82 48 Q50 58 18 48Z" fill="rgba(0,0,0,.28)"/>'
+      + '<circle cx="76" cy="66" r="7" fill="#ff8c2e"/>',
+    knight: '<path d="M30 90 L30 32 L50 10 L70 32 L70 90 L57 90 L57 58 L43 58 L43 90 Z"/>'
+      + '<path d="M50 16 L50 46 M36 46 L64 46" stroke="rgba(0,0,0,.35)" stroke-width="4"/>'
+      + '<path d="M74 40 L90 84 L78 88 L66 52Z" fill="rgba(255,255,255,.35)"/>',
+    hound: '<path d="M10 68 L32 36 L58 28 L90 42 L80 58 L60 53 L59 90 L46 90 L41 62 L25 90 L13 90 Z"/>'
+      + '<path d="M74 46 L86 50 L76 56Z" fill="#ffe9a8"/>',
+    duelist: '<path d="M38 90 L42 44 Q50 34 58 44 L64 90 L54 90 L50 64 L46 90Z"/>'
+      + '<path d="M58 50 L94 22 L97 28 L64 62Z" fill="#ffe9a8"/>'
+      + '<path d="M34 30 Q50 16 66 30 L62 40 Q50 32 38 40Z" fill="rgba(0,0,0,.30)"/>',
+    ogre: '<path d="M26 14 L38 32 L62 32 L74 14 L75 40 L95 66 L81 75 L79 94 L60 94 L56 70 L44 70 L40 94 L21 94 L19 75 L5 66 L25 40 Z"/>'
+      + '<circle cx="50" cy="58" r="12" fill="#ffb35c"/><circle cx="50" cy="58" r="6" fill="#ffe9a8"/>'
+      + '<path d="M38 40 Q50 47 62 40" stroke="rgba(0,0,0,.35)" stroke-width="4" fill="none"/>',
+    revenant: '<path d="M50 6 L74 32 L80 92 L63 74 L50 92 L37 74 L20 92 L26 32 Z"/>'
+      + '<path d="M34 52 Q50 62 66 52" stroke="rgba(0,0,0,.30)" stroke-width="4" fill="none"/>',
+    warden: '<path d="M28 92 L28 30 L50 12 L72 30 L72 92 L58 92 L58 60 L42 60 L42 92Z"/>'
+      + '<path d="M18 34 L34 30 L34 78 Q26 86 18 78Z" fill="rgba(255,233,168,.55)"/>'
+      + '<circle cx="50" cy="48" r="8" fill="#ffe9a8"/>',
+    king: '<path d="M22 38 L28 4 L43 24 L51 0 L59 24 L75 6 L79 38 L72 46 L77 94 L60 94 L56 68 L45 68 L41 94 L24 94 L29 46 Z"/>'
+      + '<circle cx="51" cy="59" r="10" fill="#ff8c2e"/><circle cx="51" cy="59" r="5" fill="#ffe9a8"/>'
+      + '<path d="M30 46 L72 46" stroke="rgba(0,0,0,.35)" stroke-width="4"/>',
   };
-  return `<svg viewBox="0 0 100 100" class="enemy-svg"><g fill="var(--enemy-color)">${bodies[shape] || bodies.imp}</g>${eyes}</svg>`;
+  return `<svg viewBox="0 0 100 100" class="enemy-svg"><defs>`
+    + `<linearGradient id="shade-${shape}" x1="0" y1="0" x2="0" y2="1">`
+    + `<stop offset="0" stop-color="#ffffff" stop-opacity=".38"/>`
+    + `<stop offset=".45" stop-color="#ffffff" stop-opacity="0"/>`
+    + `<stop offset="1" stop-color="#000000" stop-opacity=".34"/></linearGradient></defs>`
+    + `<g fill="var(--enemy-color)">${bodies[shape] || bodies.imp}</g>`
+    + `<g fill="url(#shade-${shape})">${bodies[shape] || bodies.imp}</g>${shade}${eyes}</svg>`;
 }
 
 // ---------- reward / rest / shop / event ----------
@@ -364,9 +451,13 @@ export function renderEnd(root, run, meta, actions) {
     : `You fell on floor ${run.floor} of 12. The ash keeps what it catches — but your ember shards remain.`));
   const stats = el('div', 'end-stats');
   const rows = [
+    ['Climber', run.characterName || 'Lantern Keeper'],
     ['Floors climbed', run.floor], ['Battles won', run.stats.battles],
     ['Elites slain', run.stats.elites], ['Cards played', run.stats.cardsPlayed],
-    ['Damage dealt', run.stats.damageDealt], ['Deck size', run.deck.length],
+    ['Ember Combos', run.stats.combos || 0], ['Biggest hit', run.stats.biggestHit || 0],
+    ['Damage dealt', run.stats.damageDealt], ['Damage taken', run.stats.damageTaken || 0],
+    ['Gold earned', run.stats.goldEarned], ['Potions used', run.stats.potionsUsed || 0],
+    ['Deck size', run.deck.length],
     ['Relics held', run.relics.length], ['Ascension', run.ascension],
     ['Total wins', meta.wins], ['Best floor', meta.bestFloor],
   ];
